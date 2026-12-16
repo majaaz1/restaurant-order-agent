@@ -1,0 +1,6 @@
+__pycache__/
+.venv/
+.env
+.vercel/
+*.pdf
+*.docx
