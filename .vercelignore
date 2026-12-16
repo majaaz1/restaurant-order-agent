@@ -1,0 +1,8 @@
+*.pdf
+*.docx
+.env
+.env.*
+.claude/
+__pycache__/
+test_agent.py
+claude.md
