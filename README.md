@@ -1,4 +1,4 @@
-# Restaurant Order Agent (LangGraph + Claude)
+# Restaurant Order Agent (LangGraph + Groq)
 
 A LangGraph agent that takes a one-dish food order, checks the menu, cooks and serves it with retry limits.
 
@@ -11,10 +11,10 @@ A LangGraph agent that takes a one-dish food order, checks the menu, cooks and s
 ## Run
 ```
 pip install -r requirements.txt
-set ANTHROPIC_API_KEY=...        # or: ant auth login
+set GROQ_API_KEY=...            # or put it in .env
 python agent.py                  # CLI chat
 python test_agent.py             # TC1-TC3 simulations, no API calls
 ```
 
 ## Web / Vercel
-`api/index.py` is a FastAPI app with a small chat page. Deploy with `vercel` and set `ANTHROPIC_API_KEY` in the project's environment variables.
+`api/index.py` is a FastAPI app with a small chat page. Deploy with `vercel` and set `GROQ_API_KEY` in the project's environment variables.

@@ -1,4 +1,4 @@
-"""Restaurant order agent: LangGraph + Claude.
+"""Restaurant order agent: LangGraph + Groq.
 
 One graph run = one user turn. The graph stops at END either waiting for the
 next user message (final_result == "") or finished (COMPLETED / FAILED), so the
@@ -7,12 +7,12 @@ same graph works in the CLI loop below and in the stateless web API.
 import random
 from typing import Annotated, Literal, Optional, TypedDict
 
-import anthropic
+import groq
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.message import add_messages
 from pydantic import BaseModel
 
-MODEL = "claude-opus-5-5"
+MODEL = "openai/gpt-oss-120b"
 MENU = {"biryani": 10, "pizza": 5, "burger": 3, "pasta": 0, "dosa": 8}  # dish -> stock
 COOK_FAIL_P = SERVE_FAIL_P = 0.4
 
@@ -21,7 +21,7 @@ _client = None
 
 def client():
     global _client
-    _client = _client or anthropic.Anthropic()
+    _client = _client or groq.Groq()  # reads GROQ_API_KEY
     return _client
 
 
@@ -48,35 +48,35 @@ class Parsed(BaseModel):
     quantity: Optional[int] = None
 
 
+def chat(system: str, user: str, json: bool = False) -> str:
+    resp = client().chat.completions.create(
+        model=MODEL,
+        messages=[{"role": "system", "content": system}, {"role": "user", "content": user}],
+        response_format={"type": "json_object"} if json else None,
+    )
+    return resp.choices[0].message.content
+
+
 def extract(text: str, state: State) -> Parsed:
     pending = ""
     if state.get("status") == "PARTIAL":
         pending = (f"The user was offered a partial order of {state['available_qty']} "
                    f"{state['dish']} (they asked for {state['required_qty']}).")
-    resp = client().messages.parse(
-        model=MODEL, max_tokens=1024, output_config={"effort": "low"},
-        system=("You extract food orders for a restaurant. Return intent 'order' with the dish "
-                "(lowercase, singular, e.g. 'pizza') and quantity (default 1) when the user orders "
-                "one dish; 'accept_partial' if they agree to a partial order offered earlier; "
-                "'reject' if they decline it without naming a new dish; 'unrelated' for anything "
-                "that is not food ordering. " + pending),
-        messages=[{"role": "user", "content": text}],
-        output_format=Parsed,
-    )
-    return resp.parsed_output
+    out = chat("You extract food orders for a restaurant. Reply with JSON only: "
+               '{"intent": "order"|"accept_partial"|"reject"|"unrelated", "dish": string|null, "quantity": int|null}. '
+               "Use 'order' with the dish (lowercase, singular, e.g. 'pizza') and quantity (default 1) when the "
+               "user orders one dish; 'accept_partial' if they agree to a partial order offered earlier; "
+               "'reject' if they decline it without naming a new dish; 'unrelated' for anything that is not "
+               "food ordering. " + pending, text, json=True)
+    return Parsed.model_validate_json(out)  # validate the LLM's JSON before the graph uses it
 
 
 def say(situation: str, state: State) -> str:
-    resp = client().messages.create(
-        model=MODEL, max_tokens=1024, output_config={"effort": "low"},
-        system="You are a friendly restaurant ordering assistant. Reply to the customer in 1-2 sentences.",
-        messages=[{"role": "user", "content":
-                   f"Situation: {situation}\nOrder state: dish={state.get('dish')!r}, "
-                   f"qty={state.get('required_qty')}, status={state.get('status')}, "
-                   f"cook_retries_left={state.get('cook_retries')}, "
-                   f"serve_retries_left={state.get('serve_retries')}"}],
-    )
-    return "".join(b.text for b in resp.content if b.type == "text")
+    return chat("You are a friendly restaurant ordering assistant. Reply to the customer in 1-2 sentences.",
+                f"Situation: {situation}\nOrder state: dish={state.get('dish')!r}, "
+                f"qty={state.get('required_qty')}, status={state.get('status')}, "
+                f"cook_retries_left={state.get('cook_retries')}, "
+                f"serve_retries_left={state.get('serve_retries')}")
 
 
 def roll_ok(fail_p: float) -> bool:
@@ -188,6 +188,12 @@ def turn(state: dict, text: str) -> dict:
 
 
 if __name__ == "__main__":
+    import os
+    if os.path.exists(".env"):  # local runs: load GROQ_API_KEY etc. from .env
+        for line in open(".env"):
+            k, _, v = line.strip().partition("=")
+            if k and not k.startswith("#"):
+                os.environ.setdefault(k, v.strip().strip('"'))
     print("Menu:", ", ".join(f"{d} ({q})" for d, q in MENU.items()))
     state = {}
     while not state.get("final_result"):
